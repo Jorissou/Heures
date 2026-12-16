@@ -126,6 +126,10 @@ h2 b{color:var(--ink);font-size:15px}
 .big{display:flex;gap:8px;margin-bottom:10px}
 .big div{flex:1;background:var(--acc);color:#fff;border-radius:18px;padding:12px 14px;font-size:13px;font-weight:600}
 .big div+div{background:var(--card);color:var(--mute)}
+.big div{min-width:0}.pa{font-size:11px;padding:1px 7px;margin-left:4px;vertical-align:1px}
+.pnr{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:18px;padding:12px 14px;margin:0 0 10px;box-shadow:0 1px 2px rgba(0,0,0,.04);cursor:pointer;font-weight:700;font-size:16px}
+.pnr input{width:28px;height:28px;accent-color:var(--grn);flex:none;margin:0}
+.pnr span{flex:1}.pnr small{font-weight:600;color:var(--mute);font-size:13px}
 .big b{display:block;font-size:28px;font-weight:800;line-height:1.1}
 .big div+div b{color:var(--ink)}
 .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
@@ -236,6 +240,8 @@ const live=()=>Object.values(store.rows).filter(r=>r&&!r.deleted);
 const rowsOf=(u,a,b)=>live().filter(r=>r.user_id===u&&r.jour>=a&&r.jour<=b);
 const dayRows=(u,d)=>live().filter(r=>r.user_id===u&&r.jour===d).sort((a,b)=>(a.c||'').localeCompare(b.c||''));
 const sum=rs=>r2(rs.reduce((s,r)=>s+(+r.heures||0),0));
+const paniers=rs=>new Set(rs.filter(r=>r.panier&&!r.deleted).map(r=>r.user_id+'|'+r.jour)).size;
+const pn=n=>n+' panier'+(n>1?'s':'');
 
 function save(r,quiet){r.updated_at=new Date().toISOString();store.rows[r.id]=r;store.pending[r.id]=1;if(!isSec())store.draft[r.id]=1;lsSave();if(!quiet)render();else refreshTotals();schedule()}
 
@@ -262,11 +268,11 @@ function merge(list){
   for(const row of list){
     if(store.pending[row.id])continue;
     const c=store.rows[row.id];
-    if(!c||ts(row.updated_at)>=ts(c.updated_at))store.rows[row.id]={id:row.id,user_id:row.user_id,jour:row.jour,chantier:row.chantier,heures:+row.heures,note:row.note||'',valide:!!row.valide,deleted:!!row.deleted,updated_at:row.updated_at};
+    if(!c||ts(row.updated_at)>=ts(c.updated_at))store.rows[row.id]={id:row.id,user_id:row.user_id,jour:row.jour,chantier:row.chantier,heures:+row.heures,note:row.note||'',valide:!!row.valide,panier:!!row.panier,deleted:!!row.deleted,updated_at:row.updated_at};
   }
 }
 async function pullRange(a,b){
-  let q='heures_saisies?select=id,user_id,jour,chantier,heures,note,valide,deleted,updated_at&entreprise_id=eq.'+esp.entreprise_id+'&jour=gte.'+a+(b?'&jour=lt.'+b:'')+'&order=jour&limit=20000';
+  let q='heures_saisies?select=id,user_id,jour,chantier,heures,note,valide,panier,deleted,updated_at&entreprise_id=eq.'+esp.entreprise_id+'&jour=gte.'+a+(b?'&jour=lt.'+b:'')+'&order=jour&limit=20000';
   merge(await (await api(q)).json());
 }
 async function pull(){
@@ -277,7 +283,7 @@ async function pull(){
   if(!isSec()&&who)who=null;
   const from=store.from&&store.from<addD(today(),-400)?store.from:addD(today(),-400);
   const seen=new Set();
-  const rows=await (await api('heures_saisies?select=id,user_id,jour,chantier,heures,note,valide,deleted,updated_at&entreprise_id=eq.'+e.entreprise_id+'&jour=gte.'+from+'&order=jour&limit=20000')).json();
+  const rows=await (await api('heures_saisies?select=id,user_id,jour,chantier,heures,note,valide,panier,deleted,updated_at&entreprise_id=eq.'+e.entreprise_id+'&jour=gte.'+from+'&order=jour&limit=20000')).json();
   rows.forEach(r=>seen.add(r.id));merge(rows);
   // ce qui n'est plus visible (salarié retiré…) disparaît, sauf mes envois en attente
   for(const id of Object.keys(store.rows)){const r=store.rows[id];if(!seen.has(id)&&!store.pending[id]&&r.jour>=from)delete store.rows[id]}
@@ -288,7 +294,7 @@ async function pull(){
 async function push(){
   const ids=Object.keys(store.pending).filter(id=>!store.draft[id]);if(!ids.length||!esp)return;
   const sent={};
-  const rows=ids.map(id=>{const r=store.rows[id];sent[id]=r.updated_at;return {id,entreprise_id:esp.entreprise_id,user_id:r.user_id,jour:r.jour,chantier:(r.chantier||'').slice(0,80),heures:Math.min(24,Math.max(0,r2(+r.heures||0))),note:(r.note||'').slice(0,300),valide:!!r.valide,deleted:!!r.deleted,updated_at:r.updated_at}});
+  const rows=ids.map(id=>{const r=store.rows[id];sent[id]=r.updated_at;return {id,entreprise_id:esp.entreprise_id,user_id:r.user_id,jour:r.jour,chantier:(r.chantier||'').slice(0,80),heures:Math.min(24,Math.max(0,r2(+r.heures||0))),note:(r.note||'').slice(0,300),valide:!!r.valide,panier:!!r.panier,deleted:!!r.deleted,updated_at:r.updated_at}});
   try{await api('heures_saisies?on_conflict=id','POST',rows,{Prefer:'resolution=merge-duplicates,return=minimal'})}
   catch(e){
     if(e.status===403||/row-level|violates/i.test(e.message)){ // une ligne validée entre-temps : on reprend la version du serveur
@@ -403,6 +409,7 @@ function jourView(){
   <div class="dayh"><b>${esc(dl(sel))}${sel===today()?' · aujourd’hui':''}</b><span id="dayTot">${hh(t)}</span></div>
   ${rs.length?rs.map(r=>lineView(r,canEdit(r))).join(''):`<div class="empty">Aucune heure ce jour-là.<br>Ajoute le chantier où ${mine?'tu étais':'il ou elle était'}.</div>`}
   <datalist id="dlCh">${chActifs().map(c=>`<option value="${esc(c.nom)}">`).join('')}</datalist>
+  ${rs.length?`<label class="pnr"><input type="checkbox" id="panier" ${rs.some(r=>r.panier)?'checked':''} ${locked||!rs.some(r=>canEdit(r))?'disabled':''}><span>Panier repas<br><small>À cocher si tu as droit au panier ce jour-là</small></span></label>`:''}
   ${rs.length&&!locked&&!who?`<button class="btn grn full send${rs.some(r=>store.draft[r.id])?' go':''}" data-send="1" style="margin-top:4px">✓ Valider ma journée</button><p class="st${rs.some(r=>store.pending[r.id])?' wait':''}" id="dayStatus">${dayStatus(u,sel)}</p>`:''}
   ${locked?'':`<div class="acts" style="margin-top:12px"><button class="btn${rs.length?' ghost':''}" data-add="1">+ ${rs.length?'Ajouter un autre chantier':'Ajouter un chantier'}</button>${!rs.length&&prev?`<button class="btn ghost" data-copy="${prev}">Comme le ${esc(dl(prev,{weekday:'long',day:'numeric'}))}</button>`:''}</div>`}`;
 }
@@ -424,12 +431,12 @@ function daysList(rs,a,b,showMissing){
   const by={};rs.forEach(r=>{(by[r.jour]=by[r.jour]||[]).push(r)});
   const days=[...new Set([...Object.keys(by),...(showMissing?workDays(a,b):[])])].sort();
   return days.map(d=>{const l=by[d];if(!l)return `<div class="dl miss"><span class="dt">${esc(dl(d,{weekday:'short',day:'numeric'}))}</span><span class="ch">Rien de noté</span><b></b></div>`;
-    return l.map((r,i)=>`<div class="dl"><span class="dt">${i?'':esc(dl(d,{weekday:'short',day:'numeric'}))}</span><span class="ch">${esc(r.chantier||'Sans chantier')}${r.valide?' <span class="v">✓</span>':''}</span><b>${hh(r.heures)}</b>${r.note?`<span class="nn">${esc(r.note)}</span>`:''}</div>`).join('')}).join('');
+    return l.map((r,i)=>`<div class="dl"><span class="dt">${i?'':esc(dl(d,{weekday:'short',day:'numeric'}))}</span><span class="ch">${esc(r.chantier||'Sans chantier')}${r.valide?' <span class="v">✓</span>':''}${!i&&l.some(x=>x.panier)?' <span class="pill p-ok pa">Panier</span>':''}</span><b>${hh(r.heures)}</b>${r.note?`<span class="nn">${esc(r.note)}</span>`:''}</div>`).join('')}).join('');
 }
 function recapView(u){
   const p=period(),rs=rowsOf(u,p.a,p.b).filter(r=>r.heures>0),t=sum(rs),bc=byChantier(rs),nd=new Set(rs.map(r=>r.jour)).size;
   return `${perBar()}
-  <div class="big"><div>Total<b>${hh(t)}</b></div><div>Jours travaillés<b>${nd}</b></div></div>
+  <div class="big"><div>Total<b>${hh(t)}</b></div><div>Jours<b>${nd}</b></div><div>Paniers<b>${paniers(rs)}</b></div></div>
   <h2>Par chantier</h2>${bc.length?`<div class="card">${bars(bc)}</div>`:'<div class="empty">Pas encore d’heures sur cette période.</div>'}
   <h2>Jour par jour</h2>${rs.length?`<div class="card">${daysList(rs,p.a,p.b,false)}</div>`:''}`;
 }
@@ -442,13 +449,14 @@ function equipeView(){
   const cards=mem.filter(m=>!(m.role==='secretaire'&&!all.some(r=>r.user_id===m.user_id))).map(m=>{
     const rs=all.filter(r=>r.user_id===m.user_id),h=sum(rs),nv=rs.filter(r=>!r.valide).length;
     const days=new Set(rs.map(r=>r.jour)),miss=wd.filter(d=>!days.has(d)).length;
+    const np=paniers(rs);
     const st=!rs.length?'<span class="pill p-red">Rien de noté</span>':nv?`<span class="pill p-wait">${nv} ligne${nv>1?'s':''} à valider</span>`:'<span class="pill p-ok">✓ Validé</span>';
     const o=open['e'+m.user_id];
-    return `<div class="emp"><button data-open="e${esc(m.user_id)}" aria-expanded="${!!o}"><span class="nm">${esc(m.nom)}${m.user_id===me()?' (moi)':''}</span><span class="hr">${hh(h)}</span><span class="sub">${st}${miss&&rs.length?`<span>${miss} jour${miss>1?'s':''} sans heures</span>`:''}${m.role==='secretaire'?'<span class="pill p-sec">Secrétaire</span>':''}</span></button>
+    return `<div class="emp"><button data-open="e${esc(m.user_id)}" aria-expanded="${!!o}"><span class="nm">${esc(m.nom)}${m.user_id===me()?' (moi)':''}</span><span class="hr">${hh(h)}</span><span class="sub">${st}${np?`<span>${pn(np)}</span>`:''}${miss&&rs.length?`<span>${miss} jour${miss>1?'s':''} sans heures</span>`:''}${m.role==='secretaire'?'<span class="pill p-sec">Secrétaire</span>':''}</span></button>
     ${o?`<div class="det">${byChantier(rs).length?`<div style="margin-bottom:8px">${bars(byChantier(rs))}</div>`:''}${daysList(rs,p.a,p.b,true)}
       <div class="acts" style="margin-top:12px">${nv?`<button class="btn grn sm" data-val="${esc(m.user_id)}">✓ Valider ${perMode==='semaine'?'la semaine':'le mois'}</button>`:rs.length?`<button class="btn line sm" data-unval="${esc(m.user_id)}">Rouvrir pour correction</button>`:''}<button class="btn ghost sm" data-who="${esc(m.user_id)}">Voir / corriger</button></div></div>`:''}</div>`}).join('');
   return `${perBar()}
-  <div class="big"><div>Heures de l’équipe<b>${hh(t)}</b></div><div>Lignes à valider<b>${aValider}</b></div></div>
+  <div class="big"><div>Équipe<b>${hh(t)}</b></div><div>Paniers<b>${paniers(all)}</b></div><div>À valider<b>${aValider}</b></div></div>
   ${mem.length>1||all.length?cards:''}
   ${mem.length<2?`<div class="card" style="font-size:15px">Pour que les heures arrivent ici, chaque salarié installe l’appli, crée son compte et entre le <b>code salarié</b> : <b style="letter-spacing:.1em">${esc(esp.code_salarie||'')}</b><div class="row" style="margin-top:10px"><button class="btn ghost sm" data-copytxt="${esc(inviteTxt())}">Copier le message d’invitation</button></div></div>`:''}
   <div class="acts" style="margin-top:14px"><button class="btn line" data-export="1">Exporter (tableur)</button>${aValider?`<button class="btn grn" data-valall="1">✓ Tout valider</button>`:''}</div>`;
@@ -518,11 +526,11 @@ function niceErr(m){
 function csv(){
   const p=period(),rs=live().filter(r=>r.jour>=p.a&&r.jour<=p.b&&r.heures>0).sort((a,b)=>a.jour.localeCompare(b.jour)||nameOf(a.user_id).localeCompare(nameOf(b.user_id),'fr'));
   const q=v=>{v=String(v??'');return /[";\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-  const L=[['Date','Salarié','Chantier','Heures','Note','Validé'].join(';')];
-  rs.forEach(r=>L.push([pd(r.jour).toLocaleDateString('fr-FR'),nameOf(r.user_id),r.chantier,String(r2(r.heures)).replace('.',','),r.note,r.valide?'oui':'non'].map(q).join(';')));
-  L.push('');L.push(['Total par salarié'].join(';'));
+  const L=[['Date','Salarié','Chantier','Heures','Panier','Note','Validé'].join(';')];const seenP=new Set();
+  rs.forEach(r=>{const k=r.user_id+'|'+r.jour,p=rs.some(x=>x.user_id===r.user_id&&x.jour===r.jour&&x.panier)&&!seenP.has(k);if(p)seenP.add(k);L.push([pd(r.jour).toLocaleDateString('fr-FR'),nameOf(r.user_id),r.chantier,String(r2(r.heures)).replace('.',','),p?'1':'',r.note,r.valide?'oui':'non'].map(q).join(';'))});
+  L.push('');L.push(['Total par salarié','','','Heures','Paniers'].join(';'));
   const by={};rs.forEach(r=>by[r.user_id]=(by[r.user_id]||0)+(+r.heures||0));
-  Object.entries(by).forEach(([u,h])=>L.push(['',nameOf(u),'',String(r2(h)).replace('.',',')].map(q).join(';')));
+  Object.entries(by).forEach(([u,h])=>L.push(['',nameOf(u),'',String(r2(h)).replace('.',','),String(paniers(rs.filter(r=>r.user_id===u)))].map(q).join(';')));
   return {txt:L.join('\r\n'),name:'heures-'+p.a+'-au-'+p.b+'.csv'};
 }
 async function exportCsv(){
@@ -545,7 +553,7 @@ document.addEventListener('click',async e=>{
   if(d.m){const [y,m]=calM.split('-').map(Number);const n=new Date(y,m-1+(+d.m),1,12);calM=ymd(n).slice(0,7);
     const s=calM===today().slice(0,7)?today():calM+'-01';sel=s;render();
     if(store.from&&calM+'-01'<store.from&&esp){try{await pullRange(calM+'-01',store.from);store.from=calM+'-01';lsSave();render()}catch(err){}}return}
-  if(d.add){const r={id:uid(),user_id:target(),jour:sel,chantier:'',heures:0,note:'',valide:false,deleted:false};
+  if(d.add){const r={id:uid(),user_id:target(),jour:sel,chantier:'',heures:0,note:'',valide:false,deleted:false,panier:dayRows(target(),sel).some(x=>x.panier)};
     const prev=dayRows(target(),sel);if(!prev.length)r.heures=0;save(r);setTimeout(()=>{const i=document.querySelector(`.ln[data-id="${r.id}"] input[data-f=chantier]`);if(i)i.focus()},40);return}
   if(d.send){
     if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
@@ -562,7 +570,7 @@ document.addEventListener('click',async e=>{
     render();
     flash(left?'Pas de réseau : ta journée partira toute seule dès que tu captes.':'C’est envoyé : '+hh(sum(dayRows(u,sel)))+' le '+dl(sel,{weekday:'long',day:'numeric',month:'long'})+'.');
     return}
-  if(d.copy){dayRows(target(),d.copy).filter(r=>r.heures>0).forEach(x=>save({id:uid(),user_id:target(),jour:sel,chantier:x.chantier,heures:x.heures,note:'',valide:false,deleted:false},true));render();flash('Journée recopiée : vérifie les heures.');return}
+  if(d.copy){dayRows(target(),d.copy).filter(r=>r.heures>0).forEach(x=>save({id:uid(),user_id:target(),jour:sel,chantier:x.chantier,heures:x.heures,note:'',valide:false,deleted:false,panier:!!x.panier},true));render();flash('Journée recopiée : vérifie les heures.');return}
   if(d.del){const r=store.rows[d.del];if(r){r.deleted=true;save(r);flash('Ligne supprimée.')}return}
   if(d.st||d.set){const ln=b.closest('.ln'),r=ln&&store.rows[ln.dataset.id];if(!r)return;
     r.heures=Math.min(24,Math.max(0,r2(d.set?+d.set:(+r.heures||0)+(+d.st))));save(r,true);ln.querySelector('[data-f=heures]').value=hshort(r.heures);return}
@@ -604,6 +612,7 @@ document.addEventListener('input',e=>{
   save(r,true);
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='panier'){const v=e.target.checked,u=target(),sec=isSec();dayRows(u,sel).forEach(r=>{if(sec||!r.valide){r.panier=v;save(r,true)}});render();return}
   const el=e.target,ln=el.closest&&el.closest('.ln');if(!ln)return;
   const r=store.rows[ln.dataset.id];if(!r)return;
   if(el.dataset.f==='heures')el.value=hshort(r.heures);
