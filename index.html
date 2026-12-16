@@ -110,7 +110,7 @@ h2 b{color:var(--ink);font-size:15px}
 .ln.lock{opacity:.8}
 .ln.lock .r1 b{font-size:17px}.ln.lock .r1 b:first-child{flex:1}
 .lockb{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;color:var(--grn);font-weight:700}
-.st{margin:8px 4px 0;font-size:13.5px;font-weight:700;color:var(--grn);text-align:center}.st.wait{color:var(--acc)}
+.st{margin:8px 4px 0;font-size:13.5px;font-weight:700;color:var(--grn);text-align:center}.st.wait{color:var(--acc)}.st:empty{display:none}
 .ln.bad .r1 input:placeholder-shown,.ln.bad .step{box-shadow:0 0 0 2px var(--red)}
 .acts{display:flex;gap:8px;flex-wrap:wrap}.acts .btn{flex:1 1 160px}
 .as{background:var(--bluebg);color:var(--blue);border-radius:14px;padding:10px 14px;margin-bottom:10px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
@@ -406,7 +406,7 @@ function jourView(){
   ${rs.length&&!locked&&!who?`<button class="btn grn full send${rs.some(r=>store.draft[r.id])?' go':''}" data-send="1" style="margin-top:4px">✓ Valider ma journée</button><p class="st${rs.some(r=>store.pending[r.id])?' wait':''}" id="dayStatus">${dayStatus(u,sel)}</p>`:''}
   ${locked?'':`<div class="acts" style="margin-top:12px"><button class="btn${rs.length?' ghost':''}" data-add="1">+ ${rs.length?'Ajouter un autre chantier':'Ajouter un chantier'}</button>${!rs.length&&prev?`<button class="btn ghost" data-copy="${prev}">Comme le ${esc(dl(prev,{weekday:'long',day:'numeric'}))}</button>`:''}</div>`}`;
 }
-function dayStatus(u,d){const rs=dayRows(u,d);if(!rs.length)return '';if(rs.some(r=>store.draft[r.id]))return 'Pas encore envoyé : appuie sur « Valider ma journée ».';if(rs.some(r=>store.pending[r.id]))return 'Envoi en cours…';return '✓ Envoyé à la secrétaire'}
+function dayStatus(u,d){const rs=dayRows(u,d);if(!rs.length)return '';if(rs.some(r=>store.draft[r.id]))return 'Pas encore envoyé : appuie sur « Valider ma journée ».';if(rs.some(r=>store.pending[r.id]))return 'Envoi en cours…';return ''}
 function lastDayBefore(u,d){const r=live().filter(x=>x.user_id===u&&x.jour<d&&x.heures>0).sort((a,b)=>b.jour.localeCompare(a.jour))[0];return r&&r.jour}
 
 /* ----- Récap / Équipe / Chantiers : période ----- */
