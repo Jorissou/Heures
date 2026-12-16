@@ -48,7 +48,7 @@ h2 b{color:var(--ink);font-size:15px}
 .btn.ghost{background:var(--accbg);color:var(--acc)}
 .btn.line{background:none;border:1px solid var(--line);color:var(--ink)}
 .btn.red{background:var(--redbg);color:var(--red)}
-.btn.grn{background:var(--grnbg);color:var(--grn)}
+.btn.grn{background:var(--grnbg);color:var(--grn)}.btn.grn.go{background:var(--grn);color:#fff}
 .btn.sm{min-height:40px;font-size:14px;padding:8px 14px;border-radius:12px}
 .full{width:100%}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 auto}
@@ -83,6 +83,7 @@ h2 b{color:var(--ink);font-size:15px}
 .d.we{background:transparent;color:var(--mute)}
 .d i{font-style:normal;font-size:11px;font-weight:700;color:var(--acc);background:var(--accbg);border-radius:6px;padding:0 4px;line-height:16px}
 .d.ok i{color:var(--grn);background:var(--grnbg)}
+.d.dr::after{content:'';position:absolute;top:5px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--red)}
 .d.today{box-shadow:inset 0 0 0 2px var(--acc)}
 .d[aria-pressed=true]{background:var(--acc);color:#fff}
 .d[aria-pressed=true] i{background:rgba(255,255,255,.25);color:#fff}
@@ -109,6 +110,8 @@ h2 b{color:var(--ink);font-size:15px}
 .ln.lock{opacity:.8}
 .ln.lock .r1 b{font-size:17px}.ln.lock .r1 b:first-child{flex:1}
 .lockb{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;color:var(--grn);font-weight:700}
+.st{margin:8px 4px 0;font-size:13.5px;font-weight:700;color:var(--grn);text-align:center}.st.wait{color:var(--acc)}
+.ln.bad .r1 input:placeholder-shown,.ln.bad .step{box-shadow:0 0 0 2px var(--red)}
 .acts{display:flex;gap:8px;flex-wrap:wrap}.acts .btn{flex:1 1 160px}
 .as{background:var(--bluebg);color:var(--blue);border-radius:14px;padding:10px 14px;margin-bottom:10px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
 .as span{flex:1}
@@ -209,7 +212,7 @@ const same=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLo
 const MOIS=d=>d.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
 
 /* état */
-let store={rows:{},pending:{},from:null};   // rows : id → saisie
+let store={rows:{},pending:{},draft:{},from:null};   // draft : lignes du salarié pas encore validées par lui   // rows : id → saisie
 let chantiers=[];                            // [{id,nom,archive}]
 let esp=null,session=null,busy=false,syncT=null,syncErr='',toastT=null;
 let tab='jour',sel=today(),calM=sel.slice(0,7),who=null;  // who = salarié affiché (secrétaire qui corrige)
@@ -221,20 +224,20 @@ const target=()=>who||me();
 const nameOf=u=>{const m=esp&&esp.membres&&esp.membres.find(x=>x.user_id===u);return m?m.nom:'Ancien salarié'};
 
 /* ---------- stockage local ---------- */
-function lsLoad(){try{const o=JSON.parse(localStorage.getItem(LS_KEY)||'null');if(o){store={rows:o.rows||{},pending:o.pending||{},from:o.from||null};chantiers=o.chantiers||[]}}catch(e){}
+function lsLoad(){try{const o=JSON.parse(localStorage.getItem(LS_KEY)||'null');if(o){store={rows:o.rows||{},pending:o.pending||{},draft:o.draft||{},from:o.from||null};chantiers=o.chantiers||[]}}catch(e){}
   try{esp=JSON.parse(localStorage.getItem(ESP_KEY)||'null')}catch(e){esp=null}}
 function lsSave(){try{localStorage.setItem(LS_KEY,JSON.stringify({...store,chantiers}))}catch(e){}}
 function setEsp(x){esp=x;try{x?localStorage.setItem(ESP_KEY,JSON.stringify(x)):localStorage.removeItem(ESP_KEY)}catch(e){}}
 function loadSession(){try{session=JSON.parse(localStorage.getItem(SESS_KEY)||'null')}catch(e){session=null}}
 function saveSession(x){session=x;try{x?localStorage.setItem(SESS_KEY,JSON.stringify(x)):localStorage.removeItem(SESS_KEY)}catch(e){}}
-function wipe(){store={rows:{},pending:{},from:null};chantiers=[];lsSave()}
+function wipe(){store={rows:{},pending:{},draft:{},from:null};chantiers=[];lsSave()}
 
 const live=()=>Object.values(store.rows).filter(r=>r&&!r.deleted);
 const rowsOf=(u,a,b)=>live().filter(r=>r.user_id===u&&r.jour>=a&&r.jour<=b);
 const dayRows=(u,d)=>live().filter(r=>r.user_id===u&&r.jour===d).sort((a,b)=>(a.c||'').localeCompare(b.c||''));
 const sum=rs=>r2(rs.reduce((s,r)=>s+(+r.heures||0),0));
 
-function save(r,quiet){r.updated_at=new Date().toISOString();store.rows[r.id]=r;store.pending[r.id]=1;lsSave();if(!quiet)render();else refreshTotals();schedule()}
+function save(r,quiet){r.updated_at=new Date().toISOString();store.rows[r.id]=r;store.pending[r.id]=1;if(!isSec())store.draft[r.id]=1;lsSave();if(!quiet)render();else refreshTotals();schedule()}
 
 /* ---------- serveur ---------- */
 function sessFrom(j){return {access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Math.floor(Date.now()/1000)+(j.expires_in||3600),user:{id:j.user&&j.user.id,email:j.user&&j.user.email}}}
@@ -283,7 +286,7 @@ async function pull(){
   lsSave();
 }
 async function push(){
-  const ids=Object.keys(store.pending);if(!ids.length||!esp)return;
+  const ids=Object.keys(store.pending).filter(id=>!store.draft[id]);if(!ids.length||!esp)return;
   const sent={};
   const rows=ids.map(id=>{const r=store.rows[id];sent[id]=r.updated_at;return {id,entreprise_id:esp.entreprise_id,user_id:r.user_id,jour:r.jour,chantier:(r.chantier||'').slice(0,80),heures:Math.min(24,Math.max(0,r2(+r.heures||0))),note:(r.note||'').slice(0,300),valide:!!r.valide,deleted:!!r.deleted,updated_at:r.updated_at}});
   try{await api('heures_saisies?on_conflict=id','POST',rows,{Prefer:'resolution=merge-duplicates,return=minimal'})}
@@ -301,7 +304,7 @@ async function syncNow(){
   try{await push();await pull();syncErr=''}
   catch(e){let m=e&&e.message||'Erreur';if(m==='session'||/refresh token|invalid.*token/i.test(m)){saveSession(null);m=''}syncErr=niceErr(m)}
   busy=false;if(!$('sheet').classList.contains('on')&&!editing())render();
-  if(session&&!syncErr&&Object.keys(store.pending).length)schedule();
+  if(session&&!syncErr&&Object.keys(store.pending).some(id=>!store.draft[id]))schedule();
 }
 function schedule(){if(!session)return;clearTimeout(syncT);syncT=setTimeout(syncNow,900)}
 const editing=()=>{const a=document.activeElement;return a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&$('view').contains(a)};
@@ -343,9 +346,9 @@ function render(){
   if(!esp){$('title').textContent='Heures';$('sum').textContent=busy?'Chargement…':(syncErr||'Bienvenue !');$('view').innerHTML=busy&&!syncErr?'':onboard();return}
   setTabs();
   $('title').textContent=who&&tab==='jour'?nameOf(who):'Heures';
-  const pend=Object.keys(store.pending).length;
+  const pend=Object.keys(store.pending).filter(id=>!store.draft[id]).length,nd=new Set(Object.keys(store.draft).map(id=>store.rows[id]&&store.rows[id].jour).filter(Boolean)).size;
   $('sum').innerHTML=syncErr?`<span style="color:var(--red)">${esc(syncErr)}</span>`:
-    `${esc(esp.entreprise)} · ${esc(esp.nom)}${isSec()?' · <b>secrétaire</b>':''}${pend?' · envoi en cours…':''}`;
+    `${esc(esp.entreprise)} · ${esc(esp.nom)}${isSec()?' · <b>secrétaire</b>':''}${pend?' · envoi en cours…':''}${nd?` · <b>${nd} jour${nd>1?'s':''} pas encore validé${nd>1?'s':''}</b>`:''}`;
   const v=tab==='jour'?jourView():tab==='recap'?recapView(me()):tab==='equipe'?equipeView():chantiersView();
   $('view').innerHTML=v;
 }
@@ -354,6 +357,7 @@ function refreshTotals(){ // met à jour les totaux sans retaper la page (pendan
   const t=sum(dayRows(u,sel));const el=$('dayTot');if(el)el.textContent=hh(t);
   const c=document.querySelector(`.d[data-d="${sel}"] i`);
   if(c)c.textContent=t?hshort(t):'';else if(t){const b=document.querySelector(`.d[data-d="${sel}"]`);if(b)b.insertAdjacentHTML('beforeend',`<i>${hshort(t)}</i>`)}
+  const ds=$('dayStatus');if(ds){ds.textContent=dayStatus(u,sel);ds.className='st'+(dayRows(u,sel).some(r=>store.pending[r.id])?' wait':'')}
   const wk=$('wkTot'),mo=$('moTot');
   if(wk){const m=monday(sel);wk.textContent=hh(sum(rowsOf(u,m,addD(m,6))))}
   if(mo){mo.textContent=hh(sum(rowsOf(u,calM+'-01',calM+'-31')))}
@@ -370,7 +374,8 @@ function calendar(u){
   const td=today();
   for(let d=1;d<=days;d++){
     const s=calM+'-'+pad(d),t=r2(tot[s]||0);
-    h+=`<button class="d${isWE(s)?' we':''}${s===td?' today':''}${t&&ok[s]?' ok':''}" data-d="${s}" aria-pressed="${s===sel}" aria-label="${esc(dl(s))}${t?', '+hh(t):''}">${d}${t?`<i>${hshort(t)}</i>`:''}</button>`;
+    const dr=live().some(r=>r.user_id===u&&r.jour===s&&store.draft[r.id]);
+    h+=`<button class="d${isWE(s)?' we':''}${s===td?' today':''}${t&&ok[s]?' ok':''}${dr?' dr':''}" data-d="${s}" aria-pressed="${s===sel}" aria-label="${esc(dl(s))}${t?', '+hh(t):''}">${d}${t?`<i>${hshort(t)}</i>`:''}</button>`;
   }
   const mo=monday(sel);
   return `<section class="card cal"><div class="mh"><button data-m="-1" aria-label="Mois précédent">‹</button><b>${esc(MOIS(first))}</b><button data-m="1" aria-label="Mois suivant">›</button></div>
@@ -398,8 +403,10 @@ function jourView(){
   <div class="dayh"><b>${esc(dl(sel))}${sel===today()?' · aujourd’hui':''}</b><span id="dayTot">${hh(t)}</span></div>
   ${rs.length?rs.map(r=>lineView(r,canEdit(r))).join(''):`<div class="empty">Aucune heure ce jour-là.<br>Ajoute le chantier où ${mine?'tu étais':'il ou elle était'}.</div>`}
   <datalist id="dlCh">${chActifs().map(c=>`<option value="${esc(c.nom)}">`).join('')}</datalist>
-  ${locked?'':`<div class="acts" style="margin-top:12px"><button class="btn" data-add="1">+ ${rs.length?'Ajouter un autre chantier':'Ajouter un chantier'}</button>${!rs.length&&prev?`<button class="btn ghost" data-copy="${prev}">Comme le ${esc(dl(prev,{weekday:'long',day:'numeric'}))}</button>`:''}</div>`}`;
+  ${rs.length&&!locked&&!who?`<button class="btn grn full send${rs.some(r=>store.draft[r.id])?' go':''}" data-send="1" style="margin-top:4px">✓ Valider ma journée</button><p class="st${rs.some(r=>store.pending[r.id])?' wait':''}" id="dayStatus">${dayStatus(u,sel)}</p>`:''}
+  ${locked?'':`<div class="acts" style="margin-top:12px"><button class="btn${rs.length?' ghost':''}" data-add="1">+ ${rs.length?'Ajouter un autre chantier':'Ajouter un chantier'}</button>${!rs.length&&prev?`<button class="btn ghost" data-copy="${prev}">Comme le ${esc(dl(prev,{weekday:'long',day:'numeric'}))}</button>`:''}</div>`}`;
 }
+function dayStatus(u,d){const rs=dayRows(u,d);if(!rs.length)return '';if(rs.some(r=>store.draft[r.id]))return 'Pas encore envoyé : appuie sur « Valider ma journée ».';if(rs.some(r=>store.pending[r.id]))return 'Envoi en cours…';return '✓ Envoyé à la secrétaire'}
 function lastDayBefore(u,d){const r=live().filter(x=>x.user_id===u&&x.jour<d&&x.heures>0).sort((a,b)=>b.jour.localeCompare(a.jour))[0];return r&&r.jour}
 
 /* ----- Récap / Équipe / Chantiers : période ----- */
@@ -540,6 +547,21 @@ document.addEventListener('click',async e=>{
     if(store.from&&calM+'-01'<store.from&&esp){try{await pullRange(calM+'-01',store.from);store.from=calM+'-01';lsSave();render()}catch(err){}}return}
   if(d.add){const r={id:uid(),user_id:target(),jour:sel,chantier:'',heures:0,note:'',valide:false,deleted:false};
     const prev=dayRows(target(),sel);if(!prev.length)r.heures=0;save(r);setTimeout(()=>{const i=document.querySelector(`.ln[data-id="${r.id}"] input[data-f=chantier]`);if(i)i.focus()},40);return}
+  if(d.send){
+    if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
+    const u=target(),rs=dayRows(u,sel);
+    // lignes vides ignorées, lignes incomplètes signalées
+    rs.filter(r=>!r.chantier.trim()&&!(+r.heures)).forEach(r=>{r.deleted=true;save(r,true)});
+    const bad=dayRows(u,sel).filter(r=>!r.chantier.trim()||!(+r.heures));
+    if(bad.length){render();bad.forEach(r=>{const el=document.querySelector(`.ln[data-id="${r.id}"]`);if(el)el.classList.add('bad')});
+      flash(bad.some(r=>!r.chantier.trim())?'Il manque le nom du chantier.':'Il manque le nombre d’heures.');return}
+    b.disabled=true;b.textContent='Envoi…';
+    Object.keys(store.draft).forEach(id=>{const r=store.rows[id];if(r&&r.user_id===u&&r.jour===sel)delete store.draft[id]});lsSave();
+    await syncNow();
+    const left=dayRows(u,sel).some(r=>store.pending[r.id]);
+    render();
+    flash(left?'Pas de réseau : ta journée partira toute seule dès que tu captes.':'C’est envoyé : '+hh(sum(dayRows(u,sel)))+' le '+dl(sel,{weekday:'long',day:'numeric',month:'long'})+'.');
+    return}
   if(d.copy){dayRows(target(),d.copy).filter(r=>r.heures>0).forEach(x=>save({id:uid(),user_id:target(),jour:sel,chantier:x.chantier,heures:x.heures,note:'',valide:false,deleted:false},true));render();flash('Journée recopiée : vérifie les heures.');return}
   if(d.del){const r=store.rows[d.del];if(r){r.deleted=true;save(r);flash('Ligne supprimée.')}return}
   if(d.st||d.set){const ln=b.closest('.ln'),r=ln&&store.rows[ln.dataset.id];if(!r)return;
